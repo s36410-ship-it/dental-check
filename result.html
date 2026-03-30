@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dental AI Analysis - Pro Edition</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+    <style>
+        body { margin: 0; font-family: 'Prompt', sans-serif; background-color: #f0f4f8; color: #333; }
+        .navbar { display: flex; justify-content: center; padding: 20px; background-color: #ffffff; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .menu { display: flex; gap: 30px; }
+        .menu a { text-decoration: none; color: #555; font-size: 15px; font-weight: 500; transition: 0.3s; }
+        .menu a:hover { color: #1c6ea4; }
+
+        .main-container { display: flex; justify-content: center; gap: 25px; padding: 30px; flex-wrap: wrap; }
+        .card { background-color: #ffffff; border-radius: 15px; padding: 25px; width: 420px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); border: 1px solid #e1e8ed; }
+        .card h2 { text-align: center; margin-top: 0; font-size: 20px; color: #1c6ea4; border-bottom: 2px solid #f0f4f8; padding-bottom: 15px; }
+        
+        .preview-image { width: 100%; height: 280px; object-fit: cover; border-radius: 12px; background-color: #f8f9fa; border: 2px dashed #cbd5e0; }
+        
+        .result-box { 
+            margin-top: 15px; padding: 18px; background-color: #fff; 
+            border-radius: 12px; min-height: 100px; line-height: 1.5;
+            border: 1px solid #eee; border-left: 8px solid #cbd5e0; transition: 0.4s;
+        }
+
+        .form-group { margin-top: 15px; }
+        .form-group label { font-size: 13px; font-weight: 500; color: #666; display: block; margin-bottom: 5px; }
+        .form-group input { 
+            width: 100%; padding: 10px; border-radius: 8px; 
+            border: 1px solid #d1d9e0; box-sizing: border-box; font-family: 'Prompt'; outline: none;
+        }
+        .form-group input:focus { border-color: #1c6ea4; box-shadow: 0 0 0 2px rgba(28,110,164,0.1); }
+
+        .menu-buttons { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; padding-bottom: 50px; }
+        .menu-buttons button { 
+            border: none; color: white; padding: 12px 20px; font-size: 14px; 
+            border-radius: 8px; cursor: pointer; transition: 0.2s; font-family: 'Prompt'; font-weight: 500;
+        }
+        .btn-save { background-color: #28a745; }
+        .btn-save:hover { background-color: #218838; transform: translateY(-1px); }
+        .btn-download { background-color: #1c6ea4; }
+        .btn-download:hover { background-color: #155a8a; transform: translateY(-1px); }
+        .btn-finish { background-color: #6c757d; }
+    </style>
+</head>
+<body>
+
+<header class="navbar">
+    <nav class="menu">
+        <a href="index.html">หน้าหลัก</a>
+        <a href="history.html">ประวัติการตรวจ</a>
+        <a href="#">ความรู้ทันตกรรม</a>
+    </nav>
+</header>
+
+<div class="main-container">
+    <div class="card">
+        <h2>📷 ภาพที่ใช้ตรวจ</h2>
+        <img src="" id="previewImage" class="preview-image" alt="รอการอัปโหลด...">
+    </div>
+
+    <div class="card">
+        <h2>🔬 ผลการวิเคราะห์ AI</h2>
+        <div class="result-box" id="aiResult">
+            ⌛ กำลังเตรียมการวิเคราะห์...
+        </div>
+
+        <div class="form-group">
+            <label>ชื่อ-นามสกุลคนไข้</label>
+            <input type="text" id="pName" placeholder="ระบุชื่อ">
+        </div>
+        <div class="form-group">
+            <label>อายุ (ปี)</label>
+            <input type="number" id="pAge" placeholder="ระบุอายุ">
+        </div>
+    </div>
+</div>
+
+<div class="menu-buttons">
+    <button class="btn-save" onclick="saveToHistory()">📂 บันทึกข้อมูล</button>
+    <button class="btn-download" onclick="downloadResult()">💾 ดาวน์โหลดผลตรวจ</button>
+    <button class="btn-finish" onclick="location.href='index.html'">✔ กลับหน้าแรก</button>
+</div>
+
+<script>
+    // อัปเดต URL เป็นโมเดลใหม่ที่คุณให้มา
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/4FVBSdmo5g/";
+    let model;
+
+    window.onload = async function() {
+        const savedImage = localStorage.getItem('dentalScanImage');
+        const previewImg = document.getElementById('previewImage');
+        const resultBox = document.getElementById('aiResult');
+
+        if (savedImage) {
+            previewImg.src = savedImage;
+            try {
+                resultBox.innerHTML = "⌛ กำลังวิเคราะห์ภาพฟัน...";
+                model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+                
+                resultBox.innerHTML = "🧠 AI กำลังพิจารณาภาพถ่าย...";
+                if (previewImg.complete) {
+                    predict(previewImg);
+                } else {
+                    previewImg.onload = () => predict(previewImg);
+                }
+            } catch (e) {
+                resultBox.innerHTML = "❌ ระบบขัดข้อง: ไม่สามารถเชื่อมต่อ AI ตัวใหม่ได้";
+                console.error(e);
+            }
+        } else {
+            resultBox.innerHTML = "⚠️ ไม่พบภาพ! กรุณากลับไปถ่ายภาพฟันใหม่";
+        }
+    };
+
+   async function predict(imageElement) {
+
+    const prediction = await model.predict(imageElement);
+
+    // เรียงค่าความแม่นยำ
+    prediction.sort((a, b) => b.probability - a.probability);
+
+    const topResult = prediction[0];
+    const confidence = (topResult.probability * 100).toFixed(1);
+    const className = topResult.className;
+
+    let advice = "";
+    let statusColor = "#1c6ea4";
+    let isInvalid = false;
+
+    let name = (className || "").toLowerCase();
+
+    // -------------------------
+    // ตรวจภาพไม่ใช่ฟัน
+    // -------------------------
+
+    if (
+        topResult.probability < 0.65 ||
+        name.includes("background") ||
+        name.includes("other") ||
+        name.includes("invalid") ||
+        name.includes("มือ")
+    ) {
+
+        statusColor = "#6c757d";
+
+        advice = `
+        <b>⚠️ ไม่สามารถระบุได้ชัดเจน</b><br>
+        กรุณาถ่ายภาพใหม่ให้เห็นซี่ฟันชัดเจน และมีแสงสว่างเพียงพอ
+        `;
+
+        isInvalid = true;
+    }
+
+    // -------------------------
+    // ระยะที่ 1 ฟันผุเริ่มต้น
+    // -------------------------
+
+    else if (
+        name.includes("เริ่มต้น") ||
+        name.includes("initial")
+    ) {
+
+        statusColor = "#ffc107";
+
+        advice = `
+        <b>ฟันผุระยะเริ่มต้น</b><br>
+         <b>อาการ:</b>
+        <ul>
+        <li>ไม่มีอาการเจ็บปวดหรือเสียวฟัน</li>    
+            </ul>
+        <b>คำแนะนำ:</b>
+        <ul>
+            <li>แปรงฟันอย่างน้อยวันละ 2 ครั้ง และใช้ไหมขัดฟันเป็นประจำทุกวัน</li>
+            <li>ลือกใช้ยาสีฟันที่มีส่วนผสมของฟลูออไรด์ เพื่อเสริมสร้างความแข็งแรงให้เคลือบฟัน</li>
+            <li> พบทันตแพทย์เพื่อรับการเคลือบฟลูออไรด์ ยังไม่จำเป็นต้องอุด</li>
+            <li> ลดการบริโภคอาหารและเครื่องดื่มที่มีน้ำตาลสูง</li>
+            <li> พบทันตแพทย์เพื่อรับการเคลือบฟลูออไรด์ยังไม่จำเป็นต้องอุด</li>
+        </ul>
+        `;
+    }
+
+    // -------------------------
+    // ระยะที่ 2 เคลือบผิวฟัน
+    // -------------------------
+
+    else if (
+        name.includes("ส่วนต้น") ||
+        name.includes("proximal")
+    ) {
+
+        statusColor = "#fd7e14";
+
+        advice = `
+        <b>ฟันผุระยะถึงเนื้อฟันส่วนต้น</b><br>
+        <h3>อาการ</h3>
+        <ul>เนื่องจากฟันผุระยะถึงเนื้อฟันส่วนต้น ยังไม่ทำให้เกิดอาการปวดฟัน อาจจะมีการเสียวฟันได้ง่ายกว่าปกติบ้างเพียงเล็กน้อยเท่านั้น</ul>
+
+        <b>คำแนะนำ:</b>
+        <ul>
+            <li>พบทันตแพทย์เพื่ออุดฟัน ซึ่งการอุดฟันที่เพิ่งผุในระยะถึงเนื้อฟันส่วนต้น มักจะเป็นการอุดฟันที่ไม่ยาก และได้ผลลัพธ์ที่ดี มีความแข็งแรงในการใช้งานบดเคี้ยว</li>
+            
+        </ul>
+        `;
+    }
+
+    // -------------------------
+    // ระยะที่ 3 เป็นรูถึงเนื้อฟัน
+    // -------------------------
+
+    else if (
+        name.includes("เนื้อฟัน") ||
+        name.includes("dentin")
+    ) {
+
+        statusColor = "#dc3545";
+
+        advice = `
+        <b>ฟันผุเป็นรูถึงเนื้อฟัน</b><br>
+        <h3>อาการ</h3>
+        <ul>จะมีอาการเสียวฟันได้ง่ายเมื่อกินน้ำร้อน น้ำเย็น อาหารรสเปรี้ยว เป็นต้น เนื่องจากเนื้อฟันเป็นส่วนที่มีเส้นประสาทอยู่เป็นจำนวนมาก</ul>
+        <b>คำแนะนำ:</b>
+        <ul>
+            <li>พบทันตแพทย์เพื่ออุดฟันหรือทำการรักษารากฟัน แม้ฟันผุจะยังไม่ทะลุถึงโพรงประสาทฟัน แต่คนไข้ก็อาจมีการติดเชื้อในโพรงประสาทฟันเกิดขึ้นแล้ว</li>
+            
+        </ul>
+        `;
+    }
+
+    // -------------------------
+    // ระยะที่ 4 ทะลุโพรงประสาท
+    // -------------------------
+
+    else if (
+        name.includes("โพรงประสาท") ||
+        name.includes("pulp")
+    ) {
+
+        statusColor = "#8d0000";
+
+        advice = `
+        <b>ฟันผุทะลุโพรงประสาทฟัน</b><br>
+        <h3>อาการ</h3>
+        <ul>
+            <li>ปวดฟันรุนแรงขึ้นมาเองเป็นพัก ๆ โดยไม่มีสิ่งกระตุ้น
+            <li>อาการปวดแย่ลงชัดเจนในเวลากลางคืน หรือเวลานอนราบ</li>
+            <li>เสียวฟันอย่างรุนแรงและเป็นเวลานานเมื่อโดนของร้อนหรือเย็น</li>
+            <li>ปวดมากเวลาเคี้ยวอาหาร หรือเมื่อมีแรงกดบนฟันซี่นั้น</li>
+            <li>เหงือกบวม หรือมีตุ่มหนองขึ้นบริเวณเหงือกใกล้กับฟันที่ปวด</li>
+            <li>ฟันเปลี่ยนสีเป็นสีเทาหรือคล้ำลงกว่าซี่อื่นมีกลิ่นปากรุนแรงผิดปกติ</li>
+        </ul>
+        <b>คำแนะนำ:</b>
+        <ul>
+            <li> การรักษารากฟัน (Root Canal Treatment) ในกรณีที่เก็บฟันไว้ได้ หากสภาพฟันโดยรวมยังแข็งแรงพอที่จะเก็บไว้ได้ ทันตแพทย์จะทำการกำจัดเนื้อเยื่อโพรงประสาทฟันที่ติดเชื้อและอักเสบออกทั้งหมด ทำความสะอาดภายในคลองรากฟันอย่างละเอียดเพื่อฆ่าเชื้อโรค จากนั้นจึงอุดคลองรากฟันให้ปิดสนิทเพื่อป้องกันไม่ให้เชื้อกลับมาอีกครั้ง</li>
+            <li>การถอนฟัน (Tooth Extraction) ในกรณีที่ไม่สามารถเก็บฟันไว้ได้ ทันตแพทย์จะพิจารณาถอนฟันในกรณีที่ฟันผุได้ทำลายโครงสร้างฟันไปมากจนไม่สามารถบูรณะให้กลับมาแข็งแรงและใช้งานได้ตามปกติ หรือมีการติดเชื้อรุนแรงที่กระดูกรอบรากฟันไปมาก การถอนฟันจะช่วยกำจัดแหล่งติดเชื้อและบรรเทาอาการปวดได้อย่างถาวรการบูรณะฟันหลังการรักษา (Restoration After Treatment)
+            ไม่ว่าจะรักษาด้วยวิธีใด การบูรณะฟันให้กลับมาใช้งานได้ตามปกติคือขั้นตอนสุดท้ายที่สำคัญ</li>
+            <li>การทำครอบฟัน (Dental Crown)โดยทั่วไปฟันที่ผ่านการรักษารากฟันจะเปราะบางและแตกหักง่าย ทันตแพทย์จึงมักแนะนำให้ทำครอบฟันเพื่อเพิ่มความแข็งแรงและคืนรูปร่างสวยงามให้ฟัน</li>
+            <li>การใส่ฟันทดแทน (Tooth Replacement)ในกรณีที่ต้องถอนฟันออกไป จำเป็นต้องใส่ฟันทดแทนเพื่อป้องกันฟันล้มและเพื่อการบดเคี้ยว ซึ่งมีหลายทางเลือก เช่น การทำสะพานฟัน ฟันปลอมชนิดถอดได้ หรือรากฟันเทียม ซึ่งเป็นวิธีที่ทันสมัยและให้ความรู้สึกใกล้เคียงฟันธรรมชาติมากที่สุด</li>
+
+            
+        </ul>
+        `;
+    }
+
+    // -------------------------
+    // ฟันปกติ
+    // -------------------------
+
+    else if (
+        name.includes("ปกติ") ||
+        name.includes("healthy")
+    ) {
+
+        statusColor = "#28a745";
+
+        advice = `
+        <b>สุขภาพฟันปกติ</b><br>
+
+        <b>คำแนะนำ:</b>
+        <ul>
+            <li>แปรงฟันอย่างน้อยวันละ 2 ครั้ง และใช้ไหมขัดฟันเป็นประจำทุกวัน</li>
+            <li>เลือกใช้ยาสีฟันที่มีส่วนผสมของฟลูออไรด์ เพื่อเสริมสร้างความแข็งแรงให้เคลือบฟัน</li>
+            <li>ลดการบริโภคอาหารและเครื่องดื่มที่มีน้ำตาลสูง</li>
+            <li>ตรวจสุขภาพฟันและขูดหินปูนกับทันตแพทย์ทุก 6 เดือน</li>
+        </ul>
+        `;
+    }
+
+    // -------------------------
+    // ไม่รู้จัก
+    // -------------------------
+
+    else {
+
+        statusColor = "#6c757d";
+
+        advice = `
+        <b>⚠️ ไม่สามารถวิเคราะห์ได้</b><br>
+
+        กรุณาถ่ายภาพใหม่ให้ชัดเจน
+        `;
+    }
+
+    // -------------------------
+    // แสดงผล
+    // -------------------------
+
+    const resultBox = document.getElementById('aiResult');
+
+   resultBox.innerHTML = `
+    <div style="color:${statusColor}; font-weight:bold; font-size:18px;">
+        ${isInvalid ? 'ตรวจไม่พบฟัน' : className + ' ' + confidence + '%'}
+    </div>
+
+    <hr style="border:0; border-top:1px solid #eee; margin:10px 0;">
+
+    <div style="font-size:14px;">
+        ${advice}
+    </div>
+`;
+
+    resultBox.style.borderLeft =
+        `8px solid ${statusColor}`;
+}
+
+    // ฟังก์ชันบันทึกและดาวน์โหลดคงเดิม
+    function saveToHistory() {
+        const name = document.getElementById('pName').value.trim();
+        const age = document.getElementById('pAge').value.trim();
+        const image = localStorage.getItem('dentalScanImage');
+        const resultHTML = document.getElementById('aiResult').innerHTML;
+
+        if (!name || !age) return alert("กรุณากรอกข้อมูลคนไข้ให้ครบถ้วน!");
+
+        let historyData = JSON.parse(localStorage.getItem('dentalHistory')) || [];
+        historyData.unshift({
+            id: Date.now(),
+            name, age,
+            date: new Date().toLocaleDateString('th-TH'),
+            result: resultHTML,
+            image
+        });
+
+        localStorage.setItem('dentalHistory', JSON.stringify(historyData));
+        alert("บันทึกประวัติเรียบร้อยแล้ว!");
+    }
+
+    function downloadResult() {
+        const img = localStorage.getItem('dentalScanImage');
+        if (!img) return alert("ไม่พบข้อมูลภาพ");
+        const link = document.createElement('a');
+        link.href = img;
+        link.download = `Dental_Result_${Date.now()}.png`;
+        link.click();
+    }
+</script>
+
+</body>
+</html>
